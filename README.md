@@ -226,6 +226,7 @@ Subcommands:
     [--folder <path>]             Scope to a working directory
     [--repo <path|name>]          Scope to a repo (its key, directory name, or `name.<branch>` worktrees)
     [--role user|assistant]       Match message text only in messages of this role (metadata matches are unaffected)
+    [--limit N]                   Cap text-only results at a positive integer (default: 50)
   search --file <path>          Instead of terms: conversations where the assistant edited a file whose path contains <path> (with --format, --folder, --repo)
   show <session-id>             Print the archived messages of a conversation
     [--around <msg>]              Only messages near this message number (0-based; the Msg column in `towit search` results)
