@@ -80,7 +80,7 @@ def main():
     parser.add_argument('--redact', action='store_true',
                         help='Re-apply the current redaction rules (including ingest.extra_patterns) '
                              'to the output, for secrets the rules did not catch at ingest; the '
-                             'stored messages are not changed')
+                             'stored messages are not changed, and --match still reads the stored text')
     parser.add_argument('--format', dest='format', choices=['text', 'json'], default='text',
                         help='Output format (default: text)')
     args = parser.parse_args()
@@ -105,7 +105,13 @@ def main():
     db = Database()
     db.validate()
 
-    header = db.get_show_header(args.session_id)
+    patterns = config.ingest_extra_patterns if args.redact else ()
+    # Sanitizing first matters: it strips an escape sequence that could be splitting a secret, which
+    # would otherwise hide it from redaction and then be removed, leaving the secret readable.
+    def scrub(text):
+        return redact(sanitize(text), patterns) if args.format == 'text' else redact(text, patterns)
+
+    header = db.get_show_header(args.session_id, title_transform=scrub if args.redact else None)
     if header is None:
         print(f"Error: session '{args.session_id}' not found in catalog.", file=sys.stderr)
         sys.exit(1)
@@ -129,9 +135,9 @@ def main():
         sys.exit(1)
 
     if args.redact:
-        patterns = config.ingest_extra_patterns
-        messages = [{**m, 'text': redact(m['text'], patterns)} for m in messages]
-        header = {**header, 'title': redact(header['title'], patterns)}
+        messages = [{**m, 'text': scrub(m['text'])} for m in messages]
+        header = {**header, **{k: scrub(header[k]) for k in ('title', 'repo_key', 'cwd', 'folder')
+                               if header.get(k)}}
 
     if args.format == 'json':
         print(json.dumps(messages, indent=2, ensure_ascii=True))

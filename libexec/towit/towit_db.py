@@ -930,8 +930,12 @@ class Database:
                 rows[d['id']] = d
         return rows
 
-    def _fill_title_fallback(self, conn, results: list) -> None:
-        """Replace a null title with the first user message (80 chars), if one is archived."""
+    def _fill_title_fallback(self, conn, results: list, transform=None) -> None:
+        """Replace a null title with the first user message (80 chars), if one is archived.
+
+        transform, when given, is applied to the message before it is cut to 80 characters
+        (so a redaction rule sees the whole text, not a cut-off secret).
+        """
         untitled = list({r['id'] for r in results if not r['title']})
         first = {}
         for i in range(0, len(untitled), 500):
@@ -945,7 +949,8 @@ class Database:
                 first[row['id']] = row['text']
         for r in results:
             if not r['title'] and r['id'] in first:
-                r['title'] = first[r['id']][:80]
+                text = first[r['id']]
+                r['title'] = (transform(text) if transform else text)[:80]
 
     def list_conversations(self, folder: str = None, topic: str = None, keyword: str = None) -> list:
         """Return all conversations, optionally filtered by folder, topic, and/or keyword."""
@@ -1008,10 +1013,11 @@ class Database:
                 return None
             return self._row_to_dict(row)
 
-    def get_show_header(self, conv_id: str):
+    def get_show_header(self, conv_id: str, title_transform=None):
         """Header fields for `towit show`, or None if the conversation is unknown.
 
-        The title falls back to the first archived user message (80 chars), as in search.
+        The title falls back to the first archived user message (80 chars), as in search;
+        title_transform (for example a redaction function) runs on that message before the cut.
         """
         self.validate()
         with self.connect() as conn:
@@ -1023,7 +1029,7 @@ class Database:
                 return None
             header = dict(row)
             header['archived'] = bool(header['archived'])
-            self._fill_title_fallback(conn, [header])
+            self._fill_title_fallback(conn, [header], title_transform)
             return header
 
     def get_messages(self, conv_id: str, around: int = None, context: int = 5,

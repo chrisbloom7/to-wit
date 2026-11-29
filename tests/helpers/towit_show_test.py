@@ -582,6 +582,40 @@ class TestShowRedact(ShowTestBase):
     def test_help_mentions_redact(self):
         self.assertIn('--redact', ' '.join(self.run_show(['--help']).stdout.split()))
 
+    def test_help_says_match_reads_the_stored_text(self):
+        self.assertIn('still reads the stored text', ' '.join(self.run_show(['--help']).stdout.split()))
+
+
+class TestShowRedactEdgeCases(ShowTestBase):
+    def test_escape_sequence_inside_a_secret_does_not_hide_it_from_text_output(self):
+        # sanitize() strips the escape afterwards, so redaction has to see the stripped text
+        split = GH_TOKEN[:20] + '\x1b[0m' + GH_TOKEN[20:]
+        self.archive([{'role': 'user', 'ts': None, 'text': f'first\n{split}'},
+                      {'role': 'assistant', 'ts': None, 'text': 'ok'}])
+        r = self.run_show(['conv-show', '--redact'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn(GH_TOKEN, r.stdout)
+        self.assertNotIn(GH_TOKEN[:20], r.stdout)
+        self.assertIn('[REDACTED:github_token]', r.stdout)
+
+    def test_secret_straddling_the_title_cut_is_redacted_before_truncating(self):
+        self.archive([{'role': 'user', 'ts': None, 'text': 'x' * 59 + ' ' + GH_TOKEN},
+                      {'role': 'assistant', 'ts': None, 'text': 'ok'}])
+        plain = self.run_show(['conv-show']).stdout.splitlines()[0]
+        self.assertIn('ghp_', plain)  # the unredacted title does cut inside the token
+        first = self.run_show(['conv-show', '--redact']).stdout.splitlines()[0]
+        self.assertNotIn('ghp_', first)
+        self.assertIn('[REDACTED:', first)  # the marker itself may be cut by the 80-char limit
+
+    def test_header_location_is_redacted(self):
+        self.archive([{'role': 'user', 'ts': None, 'text': 'hello'},
+                      {'role': 'assistant', 'ts': None, 'text': 'ok'}],
+                     repo_key='org/' + GH_TOKEN)
+        self.assertIn(GH_TOKEN, self.run_show(['conv-show']).stdout.splitlines()[0])
+        first = self.run_show(['conv-show', '--redact']).stdout.splitlines()[0]
+        self.assertNotIn(GH_TOKEN, first)
+        self.assertIn('[REDACTED:github_token]', first)
+
 
 class TestShowClosedPipe(ShowTestBase):
     def test_closed_pipe_exits_141_without_traceback(self):
