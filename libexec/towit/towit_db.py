@@ -930,8 +930,12 @@ class Database:
                 rows[d['id']] = d
         return rows
 
-    def _fill_title_fallback(self, conn, results: list) -> None:
-        """Replace a null title with the first user message (80 chars), if one is archived."""
+    def _fill_title_fallback(self, conn, results: list, transform=None) -> None:
+        """Replace a null title with the first user message (80 chars), if one is archived.
+
+        transform, when given, is applied to the message before it is cut to 80 characters
+        (so a redaction rule sees the whole text, not a cut-off secret).
+        """
         untitled = list({r['id'] for r in results if not r['title']})
         first = {}
         for i in range(0, len(untitled), 500):
@@ -945,7 +949,8 @@ class Database:
                 first[row['id']] = row['text']
         for r in results:
             if not r['title'] and r['id'] in first:
-                r['title'] = first[r['id']][:80]
+                text = first[r['id']]
+                r['title'] = (transform(text) if transform else text)[:80]
 
     def list_conversations(self, folder: str = None, topic: str = None, keyword: str = None) -> list:
         """Return all conversations, optionally filtered by folder, topic, and/or keyword."""
@@ -1008,10 +1013,11 @@ class Database:
                 return None
             return self._row_to_dict(row)
 
-    def get_show_header(self, conv_id: str):
+    def get_show_header(self, conv_id: str, title_transform=None):
         """Header fields for `towit show`, or None if the conversation is unknown.
 
-        The title falls back to the first archived user message (80 chars), as in search.
+        The title falls back to the first archived user message (80 chars), as in search;
+        title_transform (for example a redaction function) runs on that message before the cut.
         """
         self.validate()
         with self.connect() as conn:
@@ -1023,11 +1029,11 @@ class Database:
                 return None
             header = dict(row)
             header['archived'] = bool(header['archived'])
-            self._fill_title_fallback(conn, [header])
+            self._fill_title_fallback(conn, [header], title_transform)
             return header
 
     def get_messages(self, conv_id: str, around: int = None, context: int = 5,
-                     role: str = None, match: list = None) -> list:
+                     role: str = None, match: list = None, last: int = None) -> list:
         """
         Return archived messages (keys seq, role, ts, text) ordered by seq.
 
@@ -1037,8 +1043,14 @@ class Database:
 
         role ('user' or 'assistant') keeps only that role. match is a list of terms; a message
         is kept when it contains every term as a literal substring, ignoring case and diacritics.
+
+        last keeps only the final `last` messages (still in seq order), counted after role and
+        match have filtered. It cannot be combined with `around`, which windows by message
+        number before filtering.
         """
         _check_role(role)
+        if last is not None and around is not None:
+            raise ValueError("last cannot be combined with around")
         self.validate()
         sql = "SELECT seq, role, ts, text FROM messages WHERE conversation_id = ?"
         params = [conv_id]
@@ -1050,12 +1062,22 @@ class Database:
             # Clamp so huge Python ints never overflow SQLite's 64-bit integers.
             top = 2**63 - 1
             params += [min(max(0, around - context), top), min(around + context, top)]
-        sql += " ORDER BY seq"
+        # Without --match the tail can be cut in SQL; with it the filter runs in Python first.
+        limit_in_sql = last is not None and not match
+        if limit_in_sql:
+            sql += " ORDER BY seq DESC LIMIT ?"
+            params.append(min(last, 2**63 - 1))
+        else:
+            sql += " ORDER BY seq"
         with self.connect() as conn:
             rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+        if limit_in_sql:
+            rows.reverse()
         if match:
             folded = [_fold(term) for term in match]
             rows = [r for r in rows if all(t in _fold(r['text']) for t in folded)]
+            if last is not None:
+                rows = rows[-last:] if last else []
         return rows
 
     def all_conversation_stubs(self) -> list:

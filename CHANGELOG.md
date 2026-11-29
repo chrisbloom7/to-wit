@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `towit show --last N` shows only the last N messages, counted after `--role` and `--match` have filtered (not with `--around`). `towit show --redact` re-applies the current redaction rules, including `ingest.extra_patterns`, to the messages and the header it prints, without changing the stored rows.
+
 ## [0.14.0] - 2026-11-23
 
 ### Added

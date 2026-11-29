@@ -4,10 +4,12 @@ towit_show — Print the archived messages of a conversation.
 
 Usage:
     python3 towit_show.py <session-id> [--around <msg>] [--context <n>] [--role user|assistant]
-                             [--match <term>]... [--format text|json]
+                             [--match <term>]... [--last <n>] [--redact] [--format text|json]
 
 Reads from the archive, so it works after the original transcript is deleted.
---around windows are counted by message number before --role and --match filter them.
+--around windows are counted by message number before --role and --match filter them;
+--last counts after they have filtered. --redact re-applies the current redaction rules to the
+output (the stored rows are not changed).
 """
 
 import argparse
@@ -16,8 +18,10 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from towit_config import config
 from towit_db import Database
 from towit_pipe import run_cli
+from towit_redact import redact
 from towit_sanitize import sanitize
 
 DEFAULT_CONTEXT = 5
@@ -70,12 +74,28 @@ def main():
                         help='Show only messages containing TERM (literal substring, ignoring case '
                              'and diacritics; not whole-word; search stems words, this does not). Repeat to require every term in the '
                              'same message')
+    parser.add_argument('--last', metavar='N',
+                        help='Show only the last N messages, counted after --role and --match '
+                             'have filtered (not with --around)')
+    parser.add_argument('--redact', action='store_true',
+                        help='Re-apply the current redaction rules (including ingest.extra_patterns) '
+                             'to the output, for secrets the rules did not catch at ingest; the '
+                             'stored messages are not changed, and --match still reads the stored text')
     parser.add_argument('--format', dest='format', choices=['text', 'json'], default='text',
                         help='Output format (default: text)')
     args = parser.parse_args()
 
     around = _non_negative_int('--around', args.around) if args.around is not None else None
     context = _non_negative_int('--context', args.context)
+    last = None
+    if args.last is not None:
+        last = _non_negative_int('--last', args.last)
+        if last == 0:
+            print("Error: --last must be at least 1.", file=sys.stderr)
+            sys.exit(1)
+        if around is not None:
+            print("Error: --last cannot be combined with --around.", file=sys.stderr)
+            sys.exit(1)
 
     for term in args.match or []:
         if not term.strip():
@@ -85,7 +105,13 @@ def main():
     db = Database()
     db.validate()
 
-    header = db.get_show_header(args.session_id)
+    patterns = config.ingest_extra_patterns if args.redact else ()
+    # Sanitizing first matters: it strips an escape sequence that could be splitting a secret, which
+    # would otherwise hide it from redaction and then be removed, leaving the secret readable.
+    def scrub(text):
+        return redact(sanitize(text), patterns) if args.format == 'text' else redact(text, patterns)
+
+    header = db.get_show_header(args.session_id, title_transform=scrub if args.redact else None)
     if header is None:
         print(f"Error: session '{args.session_id}' not found in catalog.", file=sys.stderr)
         sys.exit(1)
@@ -98,7 +124,7 @@ def main():
         sys.exit(1)
 
     messages = db.get_messages(args.session_id, around=around, context=context,
-                               role=args.role, match=args.match)
+                               role=args.role, match=args.match, last=last)
     if not messages:
         if args.role or args.match:
             print("No messages match the given filters.", file=sys.stderr)
@@ -107,6 +133,11 @@ def main():
         else:
             print(f"Error: no archived messages within {context} of --around {around}.", file=sys.stderr)
         sys.exit(1)
+
+    if args.redact:
+        messages = [{**m, 'text': scrub(m['text'])} for m in messages]
+        header = {**header, **{k: scrub(header[k]) for k in ('title', 'repo_key', 'cwd', 'folder')
+                               if header.get(k)}}
 
     if args.format == 'json':
         print(json.dumps(messages, indent=2, ensure_ascii=True))

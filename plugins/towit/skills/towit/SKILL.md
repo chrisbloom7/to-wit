@@ -63,6 +63,8 @@ The archive also answers questions about work another agent did, or is doing, in
   towit show <session-id> --around <msg> --context 8
   ```
 
+  `towit show <session-id> --last 10` reads the end of a session, and adding `--redact` re-applies the current redaction rules to what it prints, for secrets the rules did not catch when the session was archived.
+
   The archive holds what the agent wrote, not whether it was right. Tool stubs (`[Edit] <path>`, `[Bash] <command>`) show what it touched or ran, not the result, so treat its summary as a claim to verify and quote the message numbers you relied on.
 
 - **Coordinate across sessions.** To see what other sessions in this repo are doing or have decided, search with `--repo <name>` (it covers every worktree of that repo) and read the newest hits. A session that is still running is archived up to its last finished turn, so its latest work may be missing. When two sessions seem to overlap, say which files or decisions they share and leave the choice to the user.
