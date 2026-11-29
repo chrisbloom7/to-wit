@@ -1022,8 +1022,8 @@ class Database:
         self.validate()
         with self.connect() as conn:
             row = conn.execute(
-                "SELECT id, title, folder, cwd, repo_key, started_at, last_active, archived "
-                "FROM conversations WHERE id = ?", (conv_id,)
+                "SELECT id, title, folder, cwd, repo_key, started_at, last_active, archived, "
+                "archived_message_count FROM conversations WHERE id = ?", (conv_id,)
             ).fetchone()
             if row is None:
                 return None

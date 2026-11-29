@@ -9,7 +9,9 @@ Changes to the conversation's working directory and resumes the session with
 `claude --resume <session-id>`, replacing the current process.
 
 If the working directory no longer exists but the transcript is intact, use
---force to recreate it and resume.
+--force to recreate it and resume. If the transcript itself is gone (Claude Code
+purged it), the session cannot be resumed; when towit has archived its messages the
+error says so and points at `towit show`.
 """
 
 import argparse
@@ -22,6 +24,16 @@ from towit_db import Database
 
 def jsonl_path(conv):
     return os.path.join(conv['folder'], f"{conv['id']}.jsonl")
+
+
+def archive_hint(conv):
+    """Lines that point at the archive when it holds this session's messages, else ''."""
+    if not conv.get('archived'):
+        return ''
+    count = conv.get('archived_message_count') or 0
+    noun = 'message' if count == 1 else 'messages'
+    return (f"\ntowit still has {count} archived {noun}. Read them with:\n"
+            f"  towit show {conv['id']} --role user")
 
 
 def main():
@@ -37,24 +49,28 @@ def main():
     db = Database()
     db.validate()
 
-    conv = db.get_conversation(args.session_id)
+    conv = db.get_show_header(args.session_id)
     if not conv:
         print(f"Error: session not found: {args.session_id}", file=sys.stderr)
         sys.exit(1)
 
     cwd = conv.get('cwd')
-    if cwd and not os.path.isdir(cwd):
-        transcript = jsonl_path(conv)
-        if not os.path.isfile(transcript):
-            print(
-                f"Error: working directory and transcript are both gone.\n"
-                f"  Directory:  {cwd}\n"
-                f"  Transcript: {transcript}\n"
-                f"This session is no longer resumable.",
-                file=sys.stderr
-            )
-            sys.exit(1)
+    transcript = jsonl_path(conv)
+    if not os.path.isfile(transcript):
+        # Checked before the directory: a purged transcript fails the same way whether or
+        # not the directory is still there, and `claude --resume` would only say "not found".
+        gone = f"  Directory:  {cwd}\n" if cwd and not os.path.isdir(cwd) else ''
+        what = "working directory and transcript are both gone" if gone else "the Claude transcript is gone"
+        print(
+            f"Error: {what}.\n"
+            f"{gone}"
+            f"  Transcript: {transcript}\n"
+            f"This session is no longer resumable.{archive_hint(conv)}",
+            file=sys.stderr
+        )
+        sys.exit(1)
 
+    if cwd and not os.path.isdir(cwd):
         if not args.force:
             print(
                 f"Error: working directory no longer exists: {cwd}\n"
