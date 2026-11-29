@@ -100,7 +100,7 @@ Skip `backfill` if you only want sessions from now on.
 | `towit search <terms...>` | Find sessions by words in their messages, keywords, titles, and summaries |
 | `towit show <session-id>` | Print a session's archived messages, or just those around a search hit |
 | `towit list` | Browse sessions, filtered by folder, topic, or keyword |
-| `towit resume <session-id>` | Resume a session in its original working directory |
+| `towit resume <session-id>` | Resume a session in its original working directory (needs Claude's own transcript; if Claude Code purged it, the error says so and, for an archived session, points at `towit show`) |
 | `towit export <session-id>` | Export a session as Markdown or JSON, or as an AI summary (needs the original transcript) |
 | `towit doctor` | Check the config, database, hooks, and skill |
 
