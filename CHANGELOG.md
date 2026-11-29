@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `towit show --last N` shows only the last N messages, counted after `--role` and `--match` have filtered (not with `--around`). `towit show --redact` re-applies the current redaction rules, including `ingest.extra_patterns`, to the messages and the header it prints, without changing the stored rows.
 
+### Fixed
+
+- `towit resume` now checks for Claude's transcript before anything else. Before, a purged transcript was only caught when the working directory was also gone; with the directory still present it fell through to `claude --resume` and Claude's own "No conversation found". It now says the transcript is gone and, when the session is archived, how many messages towit still has and to read them with `towit show <id> --role user`.
+
 ## [0.14.0] - 2026-11-23
 
 ### Added
