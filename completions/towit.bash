@@ -19,7 +19,7 @@ _towit_completions() {
         search) flags='--or --topic --all --summary --title --only --format --folder --repo --role --file' ;;
         list) flags='--format --folder --topic --keyword' ;;
         resume) flags='--force' ;;
-        show) flags='--around --context --role --match --format' ;;
+        show) flags='--around --context --role --match --last --redact --format' ;;
         prune) flags='--archive --yes --dry-run' ;;
         forget) flags='--repo --folder --yes -y' ;;
         export) flags='--topic --format --summarize' ;;
