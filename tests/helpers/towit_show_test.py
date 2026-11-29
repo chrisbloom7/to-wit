@@ -420,6 +420,169 @@ class TestGetMessagesHugeInts(ShowTestBase):
         self.assertEqual(self.db.get_messages('conv-show', around=2**70, context=1), [])
 
 
+class TestGetMessagesLast(ShowTestBase):
+    def setUp(self):
+        super().setUp()
+        self.archive(make_messages(10))
+
+    def seqs(self, **kw):
+        return [m['seq'] for m in self.db.get_messages('conv-show', **kw)]
+
+    def test_last_returns_tail_in_seq_order(self):
+        self.assertEqual(self.seqs(last=3), [7, 8, 9])
+
+    def test_last_one(self):
+        self.assertEqual(self.seqs(last=1), [9])
+
+    def test_last_larger_than_count_returns_everything(self):
+        self.assertEqual(self.seqs(last=50), list(range(10)))
+
+    def test_last_huge_value_does_not_raise(self):
+        self.assertEqual(self.seqs(last=2**70), list(range(10)))
+
+    def test_last_counts_after_role_filter(self):
+        self.assertEqual(self.seqs(last=2, role='user'), [6, 8])
+
+    def test_last_counts_after_match_filter(self):
+        self.assertEqual(self.seqs(last=2, match=['number']), [8, 9])
+        self.assertEqual(self.seqs(last=2, match=['number 3']), [3])
+
+    def test_last_unknown_conversation_is_empty(self):
+        self.assertEqual(self.db.get_messages('nope', last=3), [])
+
+
+class TestShowLastCli(ShowTestBase):
+    def setUp(self):
+        super().setUp()
+        self.archive(make_messages(10))
+
+    def seqs(self, args):
+        r = self.run_show(['conv-show', '--format', 'json'] + args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [m['seq'] for m in json.loads(r.stdout)]
+
+    def test_last_keeps_original_message_numbers(self):
+        self.assertEqual(self.seqs(['--last', '3']), [7, 8, 9])
+
+    def test_last_with_role_is_the_last_prompts(self):
+        self.assertEqual(self.seqs(['--last', '2', '--role', 'user']), [6, 8])
+
+    def test_last_text_output(self):
+        r = self.run_show(['conv-show', '--last', '1'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('[9] assistant', r.stdout)
+        self.assertNotIn('[8] user', r.stdout)
+
+    def test_last_zero_rejected(self):
+        r = self.run_show(['conv-show', '--last', '0'])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('--last', r.stderr)
+
+    def test_last_bad_values_rejected(self):
+        for bad in ('-1', 'abc', '1.5', ''):
+            r = self.run_show(['conv-show', '--last', bad])
+            self.assertEqual(r.returncode, 1, bad)
+            self.assertIn('--last', r.stderr)
+
+    def test_last_huge_value_rejected_cleanly(self):
+        r = self.run_show(['conv-show', '--last', str(2**70)])
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn('Traceback', r.stderr)
+
+    def test_last_with_around_rejected(self):
+        r = self.run_show(['conv-show', '--last', '2', '--around', '5'])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('--last', r.stderr)
+        self.assertIn('--around', r.stderr)
+
+    def test_last_with_no_match_exits_1_with_filter_message(self):
+        r = self.run_show(['conv-show', '--last', '2', '--match', 'zzz'])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('No messages match the given filters.', r.stderr)
+
+    def test_help_mentions_last(self):
+        self.assertIn('--last', ' '.join(self.run_show(['--help']).stdout.split()))
+
+
+GH_TOKEN = 'ghp_' + 'a1B2c3D4e5' * 4  # 44 chars, matches the github_token pattern
+LATE_SECRET = 'ZZTOP-' + 'q' * 20     # only a pattern added after ingest knows this
+
+
+def redact_again(text):
+    from towit_redact import redact
+    return redact(text)
+
+
+class TestShowRedact(ShowTestBase):
+    def write_config(self, extra=''):
+        with open(self.config_path, 'w') as f:
+            f.write(f'[database]\npath = "{self.db_path}"\n{extra}')
+
+    def setUp(self):
+        super().setUp()
+        self.archive([
+            {'role': 'user', 'ts': None, 'text': f'my token is {GH_TOKEN} ok'},
+            {'role': 'assistant', 'ts': None, 'text': f'noted {LATE_SECRET} and [REDACTED:jwt]'},
+            {'role': 'user', 'ts': None, 'text': 'nothing secret here'},
+        ])
+
+    def texts(self, args):
+        r = self.run_show(['conv-show', '--format', 'json'] + args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return [m['text'] for m in json.loads(r.stdout)]
+
+    def test_without_flag_output_is_unchanged(self):
+        texts = self.texts([])
+        self.assertIn(GH_TOKEN, texts[0])
+        self.assertIn(LATE_SECRET, texts[1])
+
+    def test_redact_masks_secret_the_stored_row_still_holds(self):
+        texts = self.texts(['--redact'])
+        self.assertNotIn(GH_TOKEN, texts[0])
+        self.assertIn('[REDACTED:github_token]', texts[0])
+        self.assertEqual(texts[2], 'nothing secret here')
+
+    def test_redact_does_not_change_the_stored_rows(self):
+        self.texts(['--redact'])
+        self.assertIn(GH_TOKEN, self.texts([])[0])
+
+    def test_existing_markers_pass_through_unchanged(self):
+        self.assertIn('[REDACTED:jwt]', self.texts(['--redact'])[1])
+
+    def test_redact_is_idempotent(self):
+        first = self.texts(['--redact'])
+        self.assertEqual(first, [redact_again(t) for t in first])
+
+    def test_extra_pattern_added_after_ingest_applies(self):
+        self.write_config('[ingest]\nextra_patterns = ["ZZTOP-[a-z]{20}"]\n')
+        self.assertNotIn(LATE_SECRET, self.texts(['--redact'])[1])
+        self.assertIn(LATE_SECRET, self.texts([])[1])
+
+    def test_redact_applies_even_when_ingest_redact_is_off(self):
+        self.write_config('[ingest]\nredact = false\n')
+        self.assertNotIn(GH_TOKEN, self.texts(['--redact'])[0])
+        self.assertIn(GH_TOKEN, self.texts([])[0])
+
+    def test_text_output_and_header_title_are_redacted(self):
+        r = self.run_show(['conv-show', '--redact'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn(GH_TOKEN, r.stdout)
+        # The title falls back to the first user message, which holds the token
+        self.assertIn('[REDACTED:github_token]', r.stdout.splitlines()[0])
+
+    def test_redact_with_last_and_role(self):
+        self.assertEqual(self.texts(['--redact', '--last', '1', '--role', 'user']),
+                         ['nothing secret here'])
+
+    def test_redact_with_match_matches_stored_text_then_redacts(self):
+        texts = self.texts(['--redact', '--match', 'my token'])
+        self.assertEqual(len(texts), 1)
+        self.assertNotIn(GH_TOKEN, texts[0])
+
+    def test_help_mentions_redact(self):
+        self.assertIn('--redact', ' '.join(self.run_show(['--help']).stdout.split()))
+
+
 class TestShowClosedPipe(ShowTestBase):
     def test_closed_pipe_exits_141_without_traceback(self):
         self.archive(make_messages(400))
