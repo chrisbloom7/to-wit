@@ -13,7 +13,7 @@ HELPERS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'
 sys.path.insert(0, HELPERS_DIR)
 
 import towit_redact
-from towit_redact import REDACTION_PATTERNS, redact
+from towit_redact import REDACTION_PATTERNS, redact, redact_counts
 
 # Fake secrets are assembled from pieces so this file never contains a complete
 # secret-shaped literal.
@@ -142,6 +142,60 @@ class TestRedactSafety(unittest.TestCase):
             start = time.monotonic()
             redact(text)
             self.assertLess(time.monotonic() - start, 1.0)
+
+
+class TestRedactCounts(unittest.TestCase):
+    def setUp(self):
+        towit_redact._warned.clear()
+        towit_redact._extra_cache.clear()
+
+    def test_empty_and_non_string_give_no_counts(self):
+        for value in ('', None, 5, b'bytes'):
+            self.assertEqual(redact_counts(value), {})
+
+    def test_text_without_secrets_gives_no_counts(self):
+        self.assertEqual(redact_counts('just some words, nothing secret'), {})
+
+    def test_one_secret_of_each_kind_counts_once_under_its_kind(self):
+        for kind, secret in FAKE_SECRETS.items():
+            with self.subTest(kind=kind):
+                self.assertEqual(redact_counts(f'before {secret} after').get(kind), 1)
+
+    def test_many_secrets_of_one_kind(self):
+        gh = FAKE_SECRETS['github_token']
+        self.assertEqual(redact_counts(f'a {gh} b {gh} c {gh}'), {'github_token': 3})
+
+    def test_several_kinds_in_one_text(self):
+        counts = redact_counts(f"{FAKE_SECRETS['github_token']} and {FAKE_SECRETS['aws_key_id']}")
+        self.assertEqual(counts, {'github_token': 1, 'aws_key_id': 1})
+
+    def test_extra_patterns_count_as_custom(self):
+        self.assertEqual(redact_counts('order 99-ABC and 12-XYZ', [r'\d{2}-[A-Z]{3}']), {'custom': 2})
+
+    def test_invalid_extra_pattern_is_ignored(self):
+        with unittest.mock.patch('sys.stderr', io.StringIO()):
+            self.assertEqual(redact_counts('keep (this)', ['(']), {})
+
+    def test_already_redacted_text_counts_nothing(self):
+        text = f"x {FAKE_SECRETS['github_token']} y"
+        self.assertEqual(redact_counts(redact(text)), {})
+
+    def test_counts_are_zero_exactly_when_redact_changes_nothing(self):
+        samples = ['plain', 'token=short', '[REDACTED:jwt]', 'a' * 5000,
+                   *[f'x {s} y' for s in FAKE_SECRETS.values()]]
+        for text in samples:
+            with self.subTest(text=text[:30]):
+                self.assertEqual(redact_counts(text) == {}, redact(text) == text)
+
+    def test_counts_the_same_secrets_redact_masks(self):
+        text = ' '.join(FAKE_SECRETS.values())
+        self.assertEqual(text.count('[REDACTED:') , 0)
+        self.assertEqual(sum(redact_counts(text).values()), redact(text).count('[REDACTED:'))
+
+    def test_large_input_stays_fast(self):
+        start = time.monotonic()
+        redact_counts('key=' * 50000)
+        self.assertLess(time.monotonic() - start, 1.0)
 
 
 class TestExtraPatterns(unittest.TestCase):

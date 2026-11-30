@@ -77,14 +77,35 @@ def _compile_extra(pattern):
     return compiled
 
 
+def _apply(text: str, extra_patterns: Sequence[str], counts: dict = None) -> str:
+    """Run every pattern over text, adding each kind's substitution count to counts if given."""
+    for kind, rx in _COMPILED:
+        text, n = rx.subn(_replacer(kind), text)
+        if n and counts is not None:
+            counts[kind] = counts.get(kind, 0) + n
+    for pattern in extra_patterns or ():
+        rx = _compile_extra(pattern)
+        if rx is not None:
+            text, n = rx.subn('[REDACTED:custom]', text)
+            if n and counts is not None:
+                counts['custom'] = counts.get('custom', 0) + n
+    return text
+
+
 def redact(text: str, extra_patterns: Sequence[str] = ()) -> str:
     """Replace secret-shaped substrings in text with [REDACTED:<kind>]."""
     if not isinstance(text, str) or not text:
         return text
-    for kind, rx in _COMPILED:
-        text = rx.sub(_replacer(kind), text)
-    for pattern in extra_patterns or ():
-        rx = _compile_extra(pattern)
-        if rx is not None:
-            text = rx.sub('[REDACTED:custom]', text)
-    return text
+    return _apply(text, extra_patterns)
+
+
+def redact_counts(text: str, extra_patterns: Sequence[str] = ()) -> dict:
+    """Count what redact() would mask in text, by kind ({} when nothing). Never returns the text.
+
+    Uses the same loop as redact(), so the two cannot drift apart. Text that is already
+    redacted counts nothing: an existing [REDACTED:<kind>] marker matches no pattern.
+    """
+    counts = {}
+    if isinstance(text, str) and text:
+        _apply(text, extra_patterns, counts)
+    return counts
