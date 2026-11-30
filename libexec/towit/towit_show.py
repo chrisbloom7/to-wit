@@ -5,6 +5,7 @@ towit_show — Print the archived messages of a conversation.
 Usage:
     python3 towit_show.py <session-id> [--around <msg>] [--context <n>] [--role user|assistant]
                              [--match <term>]... [--last <n>] [--redact] [--format text|json]
+    python3 towit_show.py <session-id> --summary [--redact] [--format text|json]
 
 Reads from the archive, so it works after the original transcript is deleted.
 --around windows are counted by message number before --role and --match filter them;
@@ -40,13 +41,17 @@ def _non_negative_int(parser_name: str, value: str) -> int:
     return number
 
 
-def _print_text(header: dict, messages: list, around) -> None:
+def _header_line(header: dict) -> str:
     title = ' '.join((header['title'] or '(untitled)').split())
     where = header['repo_key'] or header['cwd'] or header['folder']
     start = (header['started_at'] or '')[:10]
     end = (header['last_active'] or '')[:10]
     dates = start if start == end or not end else f"{start} to {end}"
-    print(sanitize(f"{header['id']}  {title}  [{where}]  {dates}").replace('\n', ' ').replace('\t', ' '))
+    return sanitize(f"{header['id']}  {title}  [{where}]  {dates}").replace('\n', ' ').replace('\t', ' ')
+
+
+def _print_text(header: dict, messages: list, around) -> None:
+    print(_header_line(header))
     print()
     for msg in messages:
         marker = '>> ' if around is not None and msg['seq'] == around else ''
@@ -81,12 +86,19 @@ def main():
                         help='Re-apply the current redaction rules (including ingest.extra_patterns) '
                              'to the output, for secrets the rules did not catch at ingest; the '
                              'stored messages are not changed, and --match still reads the stored text')
+    parser.add_argument('--summary', action='store_true',
+                        help='Print only the stored title and summary, no messages (not with --around, '
+                             '--role, --match or --last); exits 1 when the session has no summary')
     parser.add_argument('--format', dest='format', choices=['text', 'json'], default='text',
                         help='Output format (default: text)')
     args = parser.parse_args()
 
     around = _non_negative_int('--around', args.around) if args.around is not None else None
     context = _non_negative_int('--context', args.context)
+    if args.summary and (args.around is not None or args.role or args.match or args.last is not None):
+        print("Error: --summary cannot be combined with --around, --role, --match or --last.",
+              file=sys.stderr)
+        sys.exit(1)
     last = None
     if args.last is not None:
         last = _non_negative_int('--last', args.last)
@@ -115,6 +127,24 @@ def main():
     if header is None:
         print(f"Error: session '{args.session_id}' not found in catalog.", file=sys.stderr)
         sys.exit(1)
+    if args.summary:
+        summary = (header['summary'] or '').strip()
+        if not summary:
+            print(f"No summary is stored for session '{args.session_id}'.", file=sys.stderr)
+            sys.exit(1)
+        if args.redact:
+            header = {**header, **{k: scrub(header[k]) for k in ('title', 'repo_key', 'cwd', 'folder')
+                                   if header.get(k)}}
+            summary = scrub(summary)
+        if args.format == 'json':
+            print(json.dumps({'id': header['id'], 'title': header['title'], 'summary': summary},
+                             indent=2, ensure_ascii=True))
+        else:
+            print(_header_line(header))
+            print()
+            print(sanitize(summary))
+        return
+
     if not header['archived']:
         print(
             f"Error: session '{args.session_id}' has no archived messages.\n"

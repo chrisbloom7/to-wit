@@ -214,6 +214,7 @@ Subcommands:
     [--match <term>]...           Only messages containing the term (literal, case-insensitive substring, unlike `search`, which stems words); repeat to require all terms in one message
     [--last <n>]                  Only the last <n> messages, counted after --role and --match filter (not with --around)
     [--redact]                    Re-apply the current redaction rules to the output (stored messages are not changed)
+    [--summary]                   Print only the stored title and summary, no messages (not with --around, --role, --match or --last)
     [--format text|json]          Output format (default: text)
   list                          List all indexed conversations
     [--format json|csv]           Output format (default: table)

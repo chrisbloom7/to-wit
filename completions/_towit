@@ -71,6 +71,7 @@ case "$state" in
                     '*--match[Filter messages by text]:term:'
                     '--last[Show only the last N messages]:count:'
                     '--redact[Re-apply the current redaction rules to the output]'
+                    '--summary[Show only the stored title and summary]'
                     '--format[Select the output format]:format:(text json)'
                 )
                 ;;
