@@ -25,9 +25,10 @@ import shlex
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from towit_config import is_valid_session_id
+from towit_config import config, is_valid_session_id
 from towit_db import Database
 from towit_pipe import run_cli
+from towit_redact import redact_counts
 from towit_sanitize import sanitize
 
 DEFAULT_LAST = 20
@@ -52,6 +53,48 @@ def _parse_last(value: str) -> int:
 
 def _plural(count: int, noun: str) -> str:
     return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
+def scan_counts(texts: list, extra_patterns: list) -> dict:
+    """What the current redaction rules would still mask in texts, by kind (never the text)."""
+    total = {}
+    for text in texts:
+        for kind, count in redact_counts(text, extra_patterns).items():
+            total[kind] = total.get(kind, 0) + count
+    return total
+
+
+def describe_counts(counts: dict) -> str:
+    if not counts:
+        return "Second-pass redaction would mask nothing more."
+    kinds = ', '.join(f"{kind}: {counts[kind]}" for kind in sorted(counts))
+    return f"Second-pass redaction would mask {_plural(sum(counts.values()), 'more secret')} ({kinds})."
+
+
+def decide_redaction(counts: dict, *, yes: bool, no_redact: bool, interactive: bool,
+                     input_fn=input) -> bool:
+    """Whether the new session should read the archive with --redact.
+
+    With nothing to mask it still does (the rules may change, and it is free). When the scan
+    found something, ask, unless --yes accepts or --no-redact declines; without a terminal
+    there is nobody to ask, so one of those flags is required.
+    """
+    if no_redact:
+        return False
+    if not counts or yes:
+        return True
+    if not interactive:
+        _fail("the current redaction rules would mask more secrets in what the new session will read, "
+              "and there is no terminal to ask. Rerun with --yes to redact them, or --no-redact to skip.")
+    while True:
+        try:
+            answer = input_fn("Redact them in the new session? [Y/n] ").strip().lower()
+        except EOFError:
+            _fail("no answer was given; nothing was started.")
+        if answer in ('', 'y', 'yes'):
+            return True
+        if answer in ('n', 'no'):
+            return False
 
 
 def build_commands(session_id: str, *, mode: str, last: int, matches: list, has_summary: bool,
@@ -132,7 +175,7 @@ def main():
     has_summary = bool((header['summary'] or '').strip())
     mode = 'shallow' if args.shallow else 'full' if args.full else 'default'
 
-    messages, total, first_user_seq = [], 0, None
+    messages, total, first_user_seq, first_prompt = [], 0, None, ''
     if mode == 'shallow':
         if not has_summary:
             _fail(f"session '{session_id}' has no summary stored, so --shallow has nothing to read. "
@@ -150,6 +193,7 @@ def main():
         messages = everything if mode == 'full' else everything[-last:]
         users = db.get_messages(session_id, role='user')
         first_user_seq = users[0]['seq'] if users else None
+        first_prompt = users[0]['text'] if users else ''
 
     chars = sum(len(m['text']) for m in messages)
     if mode == 'full' and chars > FULL_CONFIRM_CHARS and not args.yes:
@@ -167,7 +211,13 @@ def main():
         where = ' matching ' + ', '.join(repr(t) for t in matches) if matches else ''
         print(f"Selection: {which}{where} (about {chars:,} characters, ~{chars // 4:,} tokens)")
 
-    redact = not args.no_redact
+    redact = False
+    if not args.no_redact:
+        texts = [m['text'] for m in messages] + [first_prompt, header['title'] or '', header['summary'] or '']
+        counts = scan_counts(texts, config.ingest_extra_patterns)
+        print(describe_counts(counts))
+        redact = decide_redaction(counts, yes=args.yes, no_redact=False,
+                                  interactive=sys.stdin.isatty() and sys.stdout.isatty())
     commands = build_commands(session_id, mode=mode, last=last, matches=matches,
                               has_summary=has_summary, first_user_seq=first_user_seq, redact=redact)
     seed = build_seed(session_id, commands, mode=mode, redact=redact)

@@ -15,7 +15,10 @@ RESTORE_SCRIPT = os.path.join(HELPERS_DIR, 'towit_restore.py')
 
 sys.path.insert(0, HELPERS_DIR)
 from towit_db import Database
+import towit_restore
 
+GH_TOKEN = 'ghp_' + 'a1B2c3D4e5' * 4
+LATE_SECRET = 'ZZTOP-' + 'q' * 20
 SESSION = 'sess-aaaa1111'
 FIRST_PROMPT = 'FIRSTPROMPT-xyz please plan the migration'
 TITLE = 'TITLE-abc migration plan'
@@ -280,6 +283,116 @@ class TestRestoreLaunch(RestoreTestBase):
                                      'title': 'bad\x1b[31m title', 'summary': SUMMARY, 'topics': []})
         r = self.run_restore([SESSION])
         self.assertNotIn('\x1b', r.stdout)
+
+
+def texts_with(index, text, count=30):
+    return [text if i == index else (FIRST_PROMPT if i == 0 else f'distinct message {i}') for i in range(count)]
+
+
+class TestRestoreScan(RestoreTestBase):
+    def secret_session(self, index=25, secret=GH_TOKEN, **kw):
+        self.archive('sess-secret00', 30, texts=texts_with(index, f'the key is {secret} ok'), **kw)
+
+    def test_clean_session_reports_nothing_to_mask_and_needs_no_answer(self):
+        r = self.run_restore([SESSION])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('would mask nothing more', r.stdout)
+        self.assertIn('--redact', self.seed())
+
+    def test_secret_in_the_selection_is_counted_by_kind_and_never_printed(self):
+        self.secret_session()
+        r = self.run_restore(['sess-secret00', '--yes'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('would mask 1 more secret', r.stdout)
+        self.assertIn('github_token: 1', r.stdout)
+        for text in (r.stdout, r.stderr, self.seed()):
+            self.assertNotIn(GH_TOKEN, text)
+            self.assertNotIn('ghp_', text)
+        self.assertIn('--redact', self.seed())
+
+    def test_secret_outside_the_selection_is_not_counted(self):
+        self.secret_session(index=3)
+        r = self.run_restore(['sess-secret00', '--yes'])
+        self.assertIn('would mask nothing more', r.stdout)
+
+    def test_secret_in_the_summary_and_title_is_counted(self):
+        self.archive('sess-meta1111', 4, summary=f'we leaked {GH_TOKEN} once')
+        r = self.run_restore(['sess-meta1111', '--yes'])
+        self.assertIn('github_token: 1', r.stdout)
+
+    def test_shallow_scans_the_summary_only(self):
+        self.secret_session(summary=f'plain summary with {GH_TOKEN}')
+        r = self.run_restore(['sess-secret00', '--shallow', '--yes'])
+        self.assertIn('github_token: 1', r.stdout)
+
+    def test_extra_pattern_added_after_ingest_counts_as_custom(self):
+        self.archive('sess-late0000', 30, texts=texts_with(25, f'noted {LATE_SECRET} here'))
+        self.config_path = write_config(self.tmpdir, self.db_path,
+                                        '[ingest]\nextra_patterns = ["ZZTOP-[a-z]{20}"]\n')
+        r = self.run_restore(['sess-late0000', '--yes'])
+        self.assertIn('custom: 1', r.stdout)
+        self.assertNotIn(LATE_SECRET, r.stdout + self.seed())
+
+    def test_without_a_terminal_a_needed_answer_fails_before_launching(self):
+        self.secret_session()
+        r = self.run_restore(['sess-secret00'])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('--yes', r.stderr)
+        self.assertIn('--no-redact', r.stderr)
+        self.assertEqual(self.claude_args(), [])
+
+    def test_no_redact_skips_the_scan_and_the_question(self):
+        self.secret_session()
+        r = self.run_restore(['sess-secret00', '--no-redact'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('would mask', r.stdout)
+        self.assertNotIn('--redact', self.seed())
+
+
+class TestDecideRedaction(unittest.TestCase):
+    def decide(self, counts, answers=(), **kw):
+        given = iter(answers)
+        asked = []
+
+        def fake_input(prompt):
+            asked.append(prompt)
+            return next(given)
+        opts = dict(yes=False, no_redact=False, interactive=True, input_fn=fake_input)
+        opts.update(kw)
+        return towit_restore.decide_redaction(counts, **opts), asked
+
+    def test_nothing_to_mask_redacts_without_asking(self):
+        self.assertEqual(self.decide({}), (True, []))
+
+    def test_yes_accepts_without_asking(self):
+        self.assertEqual(self.decide({'jwt': 1}, yes=True), (True, []))
+
+    def test_no_redact_wins_and_does_not_ask(self):
+        self.assertEqual(self.decide({'jwt': 1}, no_redact=True), (False, []))
+
+    def test_interactive_answers(self):
+        for answer, expected in (('', True), ('y', True), ('Y', True), ('yes', True),
+                                 ('n', False), ('N', False), ('no', False)):
+            with self.subTest(answer=answer):
+                decision, asked = self.decide({'jwt': 1}, [answer])
+                self.assertEqual(decision, expected)
+                self.assertEqual(len(asked), 1)
+
+    def test_unrecognized_answer_asks_again(self):
+        decision, asked = self.decide({'jwt': 1}, ['maybe', 'n'])
+        self.assertFalse(decision)
+        self.assertEqual(len(asked), 2)
+
+    def test_end_of_input_aborts(self):
+        def eof(prompt):
+            raise EOFError
+        with self.assertRaises(SystemExit):
+            towit_restore.decide_redaction({'jwt': 1}, yes=False, no_redact=False,
+                                           interactive=True, input_fn=eof)
+
+    def test_not_interactive_without_a_flag_aborts(self):
+        with self.assertRaises(SystemExit):
+            self.decide({'jwt': 1}, interactive=False)
 
 
 if __name__ == '__main__':
