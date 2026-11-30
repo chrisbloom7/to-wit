@@ -7,6 +7,7 @@ local -a subcommands=(
     'search:Search the conversation archive'
     'list:List conversations'
     'resume:Resume a conversation'
+    'restore:Start a new session seeded from the archive'
     'show:Show archived messages'
     'prune:Remove entries with missing transcripts'
     'forget:Permanently remove conversations'
@@ -63,6 +64,16 @@ case "$state" in
             resume)
                 flags=('--force[Resume even if the original directory is unavailable]')
                 ;;
+            restore)
+                flags=(
+                    '--last[Seed with the last N messages]:count:'
+                    '--full[Seed with every message]'
+                    '--shallow[Seed with only the title and summary]'
+                    '*--match[Only messages containing a term]:term:'
+                    '--no-redact[Do not re-apply the current redaction rules]'
+                    '--yes[Accept the defaults without asking]'
+                )
+                ;;
             show)
                 flags=(
                     '--around[Center on a message]:message number:'
@@ -71,6 +82,7 @@ case "$state" in
                     '*--match[Filter messages by text]:term:'
                     '--last[Show only the last N messages]:count:'
                     '--redact[Re-apply the current redaction rules to the output]'
+                    '--summary[Show only the stored title and summary]'
                     '--format[Select the output format]:format:(text json)'
                 )
                 ;;

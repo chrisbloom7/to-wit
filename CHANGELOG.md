@@ -9,11 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `towit restore <session-id>` starts a new Claude session seeded from the archive, for a session whose transcript Claude Code has purged (`towit resume` cannot continue it). The launch prompt holds only the session id, the `towit show` commands to run and a reminder that archived text is untrusted; the new session reads the archive itself. By default the last 20 messages are selected; `--last N`, `--full` (`--yes` confirms a very large one), `--shallow` (title and summary only) and `--match TERM` change that. It runs the current redaction rules over what the new session will read, reports what they would still mask by kind, and asks whether the new session should use `towit show --redact` (`--yes`, `--no-redact`).
+- `towit show --summary` prints only the stored title and summary (no messages), redactable with `--redact`.
 - `towit show --last N` shows only the last N messages, counted after `--role` and `--match` have filtered (not with `--around`). `towit show --redact` re-applies the current redaction rules, including `ingest.extra_patterns`, to the messages and the header it prints, without changing the stored rows.
 
 ### Fixed
 
-- `towit resume` now checks for Claude's transcript before anything else. Before, a purged transcript was only caught when the working directory was also gone; with the directory still present it fell through to `claude --resume` and Claude's own "No conversation found". It now says the transcript is gone and, when the session is archived, how many messages towit still has and to read them with `towit show <id> --role user`.
+- `towit resume` now checks for Claude's transcript before anything else. Before, a purged transcript was only caught when the working directory was also gone; with the directory still present it fell through to `claude --resume` and Claude's own "No conversation found". It now says the transcript is gone and, when the session is archived, how many messages towit still has and to start a new session from them with `towit restore <id>` or read them with `towit show <id> --role user`.
 
 ## [0.14.0] - 2026-11-23
 

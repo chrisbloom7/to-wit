@@ -7,7 +7,7 @@ _towit_completions() {
 
     COMPREPLY=()
     if (( COMP_CWORD == 1 )); then
-        choices='setup search list resume show prune forget export backfill install-hook
+        choices='setup search list resume restore show prune forget export backfill install-hook
                  uninstall-hook teardown implode stats doctor version help -h --help -v --version'
         # shellcheck disable=SC2207  # mapfile needs bash 4; macOS ships 3.2, and compgen output has no spaces
         COMPREPLY=( $(compgen -W "$choices" -- "$word") )
@@ -19,7 +19,8 @@ _towit_completions() {
         search) flags='--or --topic --all --summary --title --only --format --folder --repo --role --file' ;;
         list) flags='--format --folder --topic --keyword' ;;
         resume) flags='--force' ;;
-        show) flags='--around --context --role --match --last --redact --format' ;;
+        restore) flags='--last --full --shallow --match --no-redact --yes' ;;
+        show) flags='--around --context --role --match --last --redact --summary --format' ;;
         prune) flags='--archive --yes --dry-run' ;;
         forget) flags='--repo --folder --yes -y' ;;
         export) flags='--topic --format --summarize' ;;

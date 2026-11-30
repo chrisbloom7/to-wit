@@ -617,6 +617,82 @@ class TestShowRedactEdgeCases(ShowTestBase):
         self.assertIn('[REDACTED:github_token]', first)
 
 
+class TestShowSummary(ShowTestBase):
+    def setUp(self):
+        super().setUp()
+        self.archive([{'role': 'user', 'ts': None, 'text': 'start'},
+                      {'role': 'assistant', 'ts': None, 'text': 'ok'}])
+
+    def index(self, title='Migration plan', summary='We planned the migration.'):
+        self.db.upsert_conversation({**CONV, 'title': title, 'summary': summary, 'topics': []})
+
+    def test_text_prints_header_then_summary_and_no_messages(self):
+        self.index()
+        r = self.run_show(['conv-show', '--summary'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertIn('Migration plan', lines[0])
+        self.assertIn('We planned the migration.', r.stdout)
+        self.assertNotIn('[0] user', r.stdout)
+
+    def test_json_is_an_object_with_id_title_summary(self):
+        self.index()
+        r = self.run_show(['conv-show', '--summary', '--format', 'json'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout),
+                         {'id': 'conv-show', 'title': 'Migration plan', 'summary': 'We planned the migration.'})
+
+    def test_no_summary_exits_1(self):
+        r = self.run_show(['conv-show', '--summary'])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('No summary', r.stderr)
+
+    def test_blank_summary_exits_1(self):
+        self.index(summary='  ')
+        self.assertEqual(self.run_show(['conv-show', '--summary']).returncode, 1)
+
+    def test_unknown_session_not_found(self):
+        r = self.run_show(['nope', '--summary'])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('not found', r.stderr)
+
+    def test_works_for_a_session_with_no_archived_messages(self):
+        self.db.upsert_conversation({**CONV, 'id': 'meta-only', 'title': 'T', 'summary': 'Only metadata.',
+                                     'topics': []})
+        r = self.run_show(['meta-only', '--summary'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('Only metadata.', r.stdout)
+
+    def test_cannot_be_combined_with_message_selectors(self):
+        self.index()
+        for extra in (['--around', '1'], ['--role', 'user'], ['--match', 'x'], ['--last', '2']):
+            r = self.run_show(['conv-show', '--summary'] + extra)
+            self.assertEqual(r.returncode, 1, extra)
+            self.assertIn('--summary', r.stderr)
+
+    def test_redact_masks_title_and_summary(self):
+        self.index(title='token ' + GH_TOKEN, summary=f'we leaked {GH_TOKEN} once')
+        plain = self.run_show(['conv-show', '--summary']).stdout
+        self.assertIn(GH_TOKEN, plain)
+        for fmt in ('text', 'json'):
+            out = self.run_show(['conv-show', '--summary', '--redact', '--format', fmt]).stdout
+            self.assertNotIn(GH_TOKEN, out)
+            self.assertIn('[REDACTED:github_token]', out)
+
+    def test_text_output_is_sanitized(self):
+        self.index(summary='clean\x1b[31m red\x1b[0m')
+        out = self.run_show(['conv-show', '--summary']).stdout
+        self.assertNotIn('\x1b', out)
+
+    def test_escape_sequence_inside_a_summary_secret_does_not_hide_it(self):
+        self.index(summary=GH_TOKEN[:20] + '\x1b[0m' + GH_TOKEN[20:])
+        out = self.run_show(['conv-show', '--summary', '--redact']).stdout
+        self.assertNotIn(GH_TOKEN[:20], out)
+
+    def test_help_mentions_summary(self):
+        self.assertIn('--summary', ' '.join(self.run_show(['--help']).stdout.split()))
+
+
 class TestShowClosedPipe(ShowTestBase):
     def test_closed_pipe_exits_141_without_traceback(self):
         self.archive(make_messages(400))

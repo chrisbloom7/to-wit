@@ -264,12 +264,17 @@ class TestResumePurgedTranscript(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), [os.path.realpath(self.cwd_dir) + ' --resume conv-x'])
 
-    def test_hint_names_only_commands_that_exist_today(self):
+    def test_hint_offers_restore_first_and_the_prompt_outline_second(self):
         self.add('conv-x', archived_messages=2)
         result = run_resume(self.config_path, ['conv-x'])
+        self.assertIn('towit restore conv-x', result.stderr)
+        self.assertLess(result.stderr.index('towit restore conv-x'),
+                        result.stderr.index('towit show conv-x --role user'))
+
+    def test_no_hint_when_the_session_is_not_archived(self):
+        self.add('conv-x')
+        result = run_resume(self.config_path, ['conv-x'])
         self.assertNotIn('restore', result.stderr)
-        self.assertNotIn('--redact', result.stderr)
-        self.assertNotIn('--last', result.stderr)
 
     def test_forgotten_session_is_not_found(self):
         self.add('conv-x', archived_messages=2)

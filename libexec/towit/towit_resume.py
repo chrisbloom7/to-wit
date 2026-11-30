@@ -11,7 +11,7 @@ Changes to the conversation's working directory and resumes the session with
 If the working directory no longer exists but the transcript is intact, use
 --force to recreate it and resume. If the transcript itself is gone (Claude Code
 purged it), the session cannot be resumed; when towit has archived its messages the
-error says so and points at `towit show`.
+error says so and points at `towit restore` and `towit show`.
 """
 
 import argparse
@@ -32,7 +32,9 @@ def archive_hint(conv):
         return ''
     count = conv.get('archived_message_count') or 0
     noun = 'message' if count == 1 else 'messages'
-    return (f"\ntowit still has {count} archived {noun}. Read them with:\n"
+    return (f"\ntowit still has {count} archived {noun}. Start a new session from them with:\n"
+            f"  towit restore {conv['id']}\n"
+            f"or read them with:\n"
             f"  towit show {conv['id']} --role user")
 
 
