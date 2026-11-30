@@ -101,7 +101,7 @@ Skip `backfill` if you only want sessions from now on.
 | `towit show <session-id>` | Print a session's archived messages, or just those around a search hit |
 | `towit list` | Browse sessions, filtered by folder, topic, or keyword |
 | `towit restore <session-id>` | Start a new Claude session seeded from the archive, for a session whose transcript Claude Code purged |
-| `towit resume <session-id>` | Resume a session in its original working directory (needs Claude's own transcript; if Claude Code purged it, the error says so and, for an archived session, points at `towit show`) |
+| `towit resume <session-id>` | Resume a session in its original working directory (needs Claude's own transcript; if Claude Code purged it, the error says so and, for an archived session, points at `towit restore` and `towit show`) |
 | `towit export <session-id>` | Export a session as Markdown or JSON, or as an AI summary (needs the original transcript) |
 | `towit doctor` | Check the config, database, hooks, and skill |
 
@@ -175,6 +175,25 @@ towit search --only metadata --title stemming
 **Repo grouping.** A conversation's repo key is the git common directory of its working directory, so all the worktrees of a repo group under the main checkout. The key is resolved once, when the session is first archived, and kept on later ingests (a resumed session, a `towit backfill`), so deleting a worktree afterwards does not change it. If the working directory no longer exists (or is not a git checkout) at that first archive, the working directory itself becomes the key; for example `studio-app.phase-2a-payments` is its own stored key. Only the `--repo` match widens: `--repo studio-app` matches that key by its `studio-app.` prefix, so such sessions are found without having to name the worktree.
 
 `towit show <session-id>` prints the stored messages (`--around <msg> --context <n>` narrows it to the messages near a search hit, where `<msg>` is the Msg column of `towit search`; `--format json` prints an array of `seq`, `role`, `ts`, and `text`). `--role user|assistant` keeps only messages of that role (on its own, `towit show <id> --role user` is an outline of your prompts with their Msg numbers), and `--match TERM` keeps only messages containing the term as a literal substring, ignoring case and diacritics (so `--match migrat` finds "migration"; unlike `search`, which matches whole words). Repeat it (`--match a --match b`) to require every term in the same message; `%` and `_` are literal. With `--around`, the window is chosen first by message number and `--role`/`--match` then filter it, and the `>> ` marker appears only if that message itself passes. Msg numbers stay the original ones, in text and `--format json` alike. `--last N` keeps only the last N messages, counted after `--role` and `--match` have filtered (so `--last 3 --role user` is your last three prompts); it cannot be combined with `--around`, and the Msg numbers stay the original ones. `--redact` re-applies the current redaction rules, including `ingest.extra_patterns`, to the messages and the header line (title, repo and working directory) before printing, even when `ingest.redact` is off; in text output it strips terminal control sequences first, so an escape sequence cannot split a secret and hide it; it never changes the stored rows, it matches `--match` terms against the stored text before redacting, and it is best effort like ingest redaction. When nothing matches, `show` prints `No messages match the given filters.` to stderr and exits 1. Two quirks: under `--role user`, `[error]` rows (failed tool results are stored as user messages) can still appear, and under `--role assistant`, tool stubs stay because they sit inside assistant messages. It works after Claude Code has deleted the transcript. The text is archive content (including tool output and web content), so `show` strips terminal control sequences before printing it. The table output of `search` and `list` (titles, keywords, snippets, working directories) is sanitized the same way and kept on one line per row; `--format json` escapes non-ASCII characters and `--format csv` is printed as stored, so a cell can start with `=`, `+`, `-` or `@` (a spreadsheet runs it as a formula) or carry terminal escapes; review a CSV before opening it in a spreadsheet or printing it to a terminal. With no results `--format csv` prints nothing on stdout (no header row), while `--format json` prints `[]`.
+
+### Restoring a purged session
+
+Claude Code deletes old transcripts, and `towit resume` needs Claude's own transcript. When it says the transcript is gone but the session is archived, `towit restore <session-id>` starts a **new** Claude session seeded from the archive instead. It is a snapshot with a new session ID, not the original: the archive keeps message text, one-line tool stubs and failed tool results, not full tool output.
+
+```
+$ towit restore <session-id>
+Session: <session-id>  Plan the migration
+Archived messages: 142
+Selection: last 20 messages (about 9,400 characters, ~2,350 tokens)
+Second-pass redaction would mask 1 more secret (github_token: 1).
+Redact them in the new session? [Y/n]
+```
+
+By default the last 20 messages are selected. `--last N` changes that, `--full` selects every message (above about 200,000 characters it needs `--yes`), `--shallow` selects only the stored title and summary, and `--match TERM` keeps only messages containing the term (literal, as in `towit show --match`; repeat it to require every term). The stored working directory is used only if it still exists; it is never recreated.
+
+Before it starts, restore runs the **current** redaction rules over what the new session will read (the selected messages, the first prompt, the title and the summary) and reports what they would still mask, by kind and never the text, then asks whether the new session should read the archive with `towit show --redact`. `--yes` accepts, `--no-redact` skips the scan, and without a terminal one of the two is required when the scan found something.
+
+The launch prompt holds only the session ID, the exact `towit show` commands to run and a reminder that archived text is untrusted history; the new session reads the archive itself through `towit show`, so no archived text is in the process list or counts as your instruction. That is guidance, not enforcement: the new agent could still run `towit show` without `--redact`, and redaction is best effort.
 
 ### Stats and version
 
@@ -335,6 +354,7 @@ Ask in plain language; Claude picks the commands. What you ask, and roughly what
 | "Review a peer agent's work: session `<id>` says it finished the migration" | `towit show <id> --role assistant --match migration` for what that agent claimed, then `towit show <id> --around <msg>`; Claude checks the claim against the repo, because the archive shows what the agent wrote and touched, not whether it was right |
 | "Is another session already working on the importer?" | `towit search importer --repo <repo> --format json`, then `towit show <id> --around <msg>` on the newest hits. A running session is archived up to its last finished turn, so its latest work may be missing |
 | "Find the session that opened https://github.com/chrisbloom7/to-wit/pull/97" | `towit search https://github.com/chrisbloom7/to-wit/pull/97` (the URL is one search term), or the PR title when the session's `git commit` or `gh pr create` stub carries it. The agent that opens a PR reports its link in its reply, so a hit is a session that said so. Then `towit show <id> --around <msg>` to read it, `towit show <id> --match "pull/97"` to confirm that session names the PR, and `gh pr view 97` to compare the PR's branch and creation time with the session's timestamps. If the work went to a subagent you get the coordinating session, because subagent sessions are not archived by default |
+| "Restore the session `<id>`, its transcript was purged" | tells you to run `towit restore <id>` (it starts an interactive session, so Claude does not run it); to read that session in this one instead, `towit show <id> --summary --redact` and `towit show <id> --last 20 --redact` |
 | "Resume the session where we debugged the Stop hook" | finds the id with `towit search`, then gives you `towit resume <id>` to run; it does not resume a session for you |
 
 Claude reports the session id, date, title and the message numbers it read so you can check them, and says so when nothing matched instead of answering from memory.

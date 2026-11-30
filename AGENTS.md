@@ -4,7 +4,7 @@ This file provides guidance to AI coding agents when working with code in this r
 
 ## What This Project Is
 
-**To Wit** (`towit`) is a CLI tool that maintains a full-text SQLite archive of Claude Code conversations (message text, searchable with FTS5, that outlives Claude Code's own transcript retention) plus LLM-generated metadata (title, summary, keywords, topics). It archives sessions automatically through three Claude Code hooks (Stop, SessionEnd, SessionStart), and provides subcommands to search, list, show, resume, open, export, forget, prune, backfill and report on it (`stats`, `doctor`) and to manage the install (`setup`, `install-hook`, `uninstall-hook`, `teardown`, `implode`). `bin/towit help` is the canonical list.
+**To Wit** (`towit`) is a CLI tool that maintains a full-text SQLite archive of Claude Code conversations (message text, searchable with FTS5, that outlives Claude Code's own transcript retention) plus LLM-generated metadata (title, summary, keywords, topics). It archives sessions automatically through three Claude Code hooks (Stop, SessionEnd, SessionStart), and provides subcommands to search, list, show, resume, restore, open, export, forget, prune, backfill and report on it (`stats`, `doctor`) and to manage the install (`setup`, `install-hook`, `uninstall-hook`, `teardown`, `implode`). `bin/towit help` is the canonical list.
 
 - **Entry point:** `bin/towit` (bash dispatcher; symlinked to `~/.local/bin/towit`)
 - **Version:** `libexec/towit/VERSION` (one line, no `v` prefix; `towit version` and `towit doctor` print it; the release skill writes it, and `docs_consistency_test.py` requires it to equal the newest `CHANGELOG.md` release)
@@ -41,7 +41,7 @@ Requires python3 (3.11+, standard library only, built with SQLite FTS5), bats-co
 
 ### Python Modules (libexec/towit/)
 
-Subcommand modules map 1:1 to `bin/towit` cases (`towit_search.py`, `towit_show.py`, `towit_resume.py`, `towit_forget.py`, `towit_prune.py`, `towit_stats.py`, `towit_doctor.py`, `towit_teardown.py`, `towit_uninstall_hook.py`, ...). The modules below are not subcommands:
+Subcommand modules map 1:1 to `bin/towit` cases (`towit_search.py`, `towit_show.py`, `towit_resume.py`, `towit_restore.py`, `towit_forget.py`, `towit_prune.py`, `towit_stats.py`, `towit_doctor.py`, `towit_teardown.py`, `towit_uninstall_hook.py`, ...). The modules below are not subcommands:
 
 - `towit_config.py` — Loads `~/.towit/config.toml` (typed accessors, warnings for unknown keys), `safe_subprocess_env()`, session-id and transcript-path validation, the rotating error logger
 - `towit_db.py` — Database abstraction layer; all SQL lives here (schema, migrations, search, forget, archive writes). Search ranking, `_repo_filter` (`--repo`), the optional `role` filter and `get_messages` are documented in the module and function docstrings; read them before changing a query (`_repo_filter` deliberately avoids `LIKE`, so wildcards in `--repo` stay literal). `towit_forget` prints `repo_keys_for_scope` before the prompt (also with `--yes`)
@@ -49,7 +49,7 @@ Subcommand modules map 1:1 to `bin/towit` cases (`towit_search.py`, `towit_show.
 - `towit_pipe.py` — `run_cli(main)` and `quiet_broken_pipe()`: a closed stdout pipe (for example `| head`) ends the process quietly with status 141. Details in the module docstring
 - `towit_sanitize.py` — Strips terminal control sequences from archived text before it is printed (`show` text output, and the table output of `search` and `list`, which also collapse newlines)
 - `towit_table.py` — `fit_widths`, `truncate`, `pad` and `display_width` for the text tables of `search` and `list`; widths are measured in terminal display cells (CJK and wide emoji take two), not characters; never touches the ID column. Details in the module docstring
-- `towit_redact.py` — Best-effort, pattern-based secret redaction (`[REDACTED:<kind>]`)
+- `towit_redact.py` — Best-effort, pattern-based secret redaction (`[REDACTED:<kind>]`); `redact_counts` reports what it would mask, by kind, sharing one loop with `redact`. `towit show --redact` and `towit restore` apply it at display time
 - `towit_index.py` — LLM indexing: parses JSONL prose, calls `claude -p` to generate title/summary/keywords/topics, filters trivial sessions
 - `towit_install_hook.py` — Registers/repairs hooks; writes `TOWIT_PYTHON` (if valid) as the hook interpreter
 - `towit_skill.py` — Installs, removes and checks the Claude Code plugin through `claude plugin ... --json` (user scope). `install(version)` pins the `to-wit` marketplace to `chrisbloom7/to-wit#v<version>` and, when the declared source or ref differs, removes the marketplace (which uninstalls its plugins), re-adds it and reinstalls. `status()` returns unavailable, missing, stale or ok for `towit_doctor`; `present()` and `uninstall()` serve `towit_implode`. Its `main()` (`install` or `uninstall`) is what `bin/towit setup --skill` runs
@@ -97,7 +97,7 @@ The archive is append-only: each ingest compares the stored tail hash to the tra
 - `tests/bin/towit.bats` — CLI integration tests
 - `tests/bin/install.bats` — `install` script tests
 - `tests/bin/uninstall.bats` — `uninstall` script tests
-- `tests/helpers/towit_*_test.py` — Python unit tests per module (`towit_ingest_test.py`, `towit_redact_test.py`, `towit_show_test.py`, `towit_forget_test.py`, `towit_config_test.py`, ... alongside the original per-subcommand files). A test that can reach `get_error_logger()` must not write to the real `~/.towit/errors.log`: `towit_ingest_test.py` redirects `towit_config.CONFIG_PATH` and resets the `towit.hook` logger in `setUpModule` (the logger caches its handler per process)
+- `tests/helpers/towit_*_test.py` — Python unit tests per module (`towit_ingest_test.py`, `towit_redact_test.py`, `towit_show_test.py`, `towit_restore_test.py`, `towit_forget_test.py`, `towit_config_test.py`, ... alongside the original per-subcommand files). A test that can reach `get_error_logger()` must not write to the real `~/.towit/errors.log`: `towit_ingest_test.py` redirects `towit_config.CONFIG_PATH` and resets the `towit.hook` logger in `setUpModule` (the logger caches its handler per process)
 - `tests/helpers/towit_completion_test.py` — Checks that the Bash and Zsh completion scripts list every subcommand, flag and fixed value in the CLI (read from the dispatcher and the argparse code). When it fails after you add or rename a flag, update `completions/towit.bash` and `completions/_towit`
 - `tests/helpers/docs_consistency_test.py` — Checks that README, AGENTS.md, SECURITY.md, the help text, and the config template agree with the code (subcommands, flags, config keys, hook events, tables, env vars, the subprocess allowlist). When it fails after you add a flag, config key, table, or env var, update the docs it names. Run with `TOWIT_RELEASE_CHECK=1` to also require `CHANGELOG.md` `[Unreleased]` content (a release gate)
 
