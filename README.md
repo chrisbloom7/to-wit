@@ -100,6 +100,7 @@ Skip `backfill` if you only want sessions from now on.
 | `towit search <terms...>` | Find sessions by words in their messages, keywords, titles, and summaries |
 | `towit show <session-id>` | Print a session's archived messages, or just those around a search hit |
 | `towit list` | Browse sessions, filtered by folder, topic, or keyword |
+| `towit restore <session-id>` | Start a new Claude session seeded from the archive, for a session whose transcript Claude Code purged |
 | `towit resume <session-id>` | Resume a session in its original working directory (needs Claude's own transcript; if Claude Code purged it, the error says so and, for an archived session, points at `towit show`) |
 | `towit export <session-id>` | Export a session as Markdown or JSON, or as an AI summary (needs the original transcript) |
 | `towit doctor` | Check the config, database, hooks, and skill |
@@ -223,6 +224,13 @@ Subcommands:
     [--keyword <name>]            Filter by keyword
   resume <session-id>           Resume a session in its original working directory
     [--force]                     Recreate the working directory if it no longer exists
+  restore <session-id>          Start a new Claude session seeded from the archive (for a session whose transcript was purged)
+    [--last <n>]                  Seed with the last <n> messages (default: 20)
+    [--full]                      Seed with every message (--yes confirms a very large one)
+    [--shallow]                   Seed with only the stored title and summary
+    [--match <term>]...           Only messages containing the term (literal, case-insensitive substring); repeat to require all terms in one message
+    [--no-redact]                 Do not re-apply the current redaction rules when the new session reads the archive
+    [--yes]                       Accept the defaults without asking
   prune                         Remove entries whose transcripts no longer exist
     [--dry-run]                   Show what would be removed without deleting
     [--archive]                   Also remove archived conversations (and their messages)
