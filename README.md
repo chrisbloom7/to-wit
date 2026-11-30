@@ -193,7 +193,7 @@ By default the last 20 messages are selected. `--last N` changes that, `--full` 
 
 Before it starts, restore runs the **current** redaction rules over what the new session will read (the selected messages, the first prompt, the title and the summary) and reports what they would still mask, by kind and never the text, then asks whether the new session should read the archive with `towit show --redact`. `--yes` accepts, `--no-redact` skips the scan, and without a terminal one of the two is required when the scan found something.
 
-The launch prompt holds only the session ID, the exact `towit show` commands to run and a reminder that archived text is untrusted history; the new session reads the archive itself through `towit show`, so no archived text is in the process list or counts as your instruction. That is guidance, not enforcement: the new agent could still run `towit show` without `--redact`, and redaction is best effort.
+The launch prompt holds only the session ID, the exact `towit show` commands to run and a reminder that archived text is untrusted history; the new session reads the archive itself through `towit show`, so no archived text is in the process list or counts as your instruction. `--match` accepts up to 10 terms of up to 200 characters, without control characters or newlines. That is guidance, not enforcement: the new agent could still run `towit show` without `--redact`, and redaction is best effort. The new session is archived like any other, so if the agent repeats archived content in its replies, that copy lives in the new conversation, and `towit forget` of the original does not remove it.
 
 ### Stats and version
 
