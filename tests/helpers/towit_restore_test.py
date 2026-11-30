@@ -50,7 +50,7 @@ class RestoreTestBase(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
-    def archive(self, conv_id, count, cwd='default', summary=SUMMARY, texts=None, indexed=True):
+    def archive(self, conv_id, count, cwd='default', summary=SUMMARY, texts=None, indexed=True, title=TITLE):
         conv = {'id': conv_id, 'folder': self.projects_dir,
                 'cwd': self.cwd_dir if cwd == 'default' else cwd,
                 'started_at': '2026-01-15T10:00:00Z', 'last_active': '2026-01-15T10:30:00Z',
@@ -61,7 +61,7 @@ class RestoreTestBase(unittest.TestCase):
             msgs.append({'role': 'user' if i % 2 == 0 else 'assistant', 'ts': None, 'text': text})
         self.db.archive_session(conv, msgs)
         if indexed:
-            self.db.upsert_conversation({**conv, 'title': TITLE, 'summary': summary, 'topics': []})
+            self.db.upsert_conversation({**conv, 'title': title, 'summary': summary, 'topics': []})
 
     def run_restore(self, args, path=None, stdin=''):
         stub_dir = os.path.join(self.tmpdir, 'stubbin')
@@ -236,14 +236,14 @@ class TestRestoreLaunch(RestoreTestBase):
         r = self.run_restore([SESSION, '--match', 'distinct', '--match', 'message 2'])
         self.assertEqual(r.returncode, 0, r.stderr)
         seed = self.seed()
-        self.assertIn("--match distinct --match 'message 2'", seed)
+        self.assertIn("--match=distinct --match='message 2'", seed)
         self.assertIn('--last 20', seed)
 
     def test_match_with_shell_metacharacters_is_quoted(self):
         self.archive('sess-quote000', 4, texts=['start', 'ran a b; rm -rf x', 'ok', 'done'])
         r = self.run_restore(['sess-quote000', '--match', 'a b; rm -rf x'])
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("--match 'a b; rm -rf x'", self.seed())
+        self.assertIn("--match='a b; rm -rf x'", self.seed())
 
     def test_no_redact_drops_the_flag_from_every_command(self):
         r = self.run_restore([SESSION, '--no-redact'])
@@ -262,7 +262,7 @@ class TestRestoreLaunch(RestoreTestBase):
         self.assertFalse(os.path.exists(self.cwd_dir))
         with open(self.pwd_path) as f:
             self.assertEqual(os.path.realpath(f.read().strip()), os.path.realpath(self.tmpdir))
-        self.assertIn('no longer exists', r.stdout + r.stderr)
+        self.assertIn('not available', r.stdout + r.stderr)
 
     def test_no_recorded_directory_uses_the_current_one(self):
         self.archive('sess-nocwd000', 4, cwd=None)
@@ -347,6 +347,110 @@ class TestRestoreScan(RestoreTestBase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn('would mask', r.stdout)
         self.assertNotIn('--redact', self.seed())
+
+
+class TestRestoreHardening(RestoreTestBase):
+    def test_preview_title_is_redacted_even_with_yes_or_no_redact(self):
+        self.archive('sess-title000', 6, title=f'leak {GH_TOKEN} here')
+        for extra in (['--yes'], ['--no-redact']):
+            r = self.run_restore(['sess-title000'] + extra)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn('ghp_', r.stdout + r.stderr)
+            self.assertIn('[REDACTED:github_token]', r.stdout)
+
+    def test_fallback_title_from_the_first_prompt_is_redacted_before_the_cut(self):
+        texts = ['x' * 59 + ' ' + GH_TOKEN, 'ok', 'next', 'more']
+        self.archive('sess-fallbk00', 4, texts=texts, indexed=False)
+        r = self.run_restore(['sess-fallbk00', '--yes'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('ghp_', r.stdout)
+
+    def test_a_huge_last_does_not_dodge_the_size_confirmation(self):
+        self.archive('sess-huge0000', 4, texts=['x' * 120000] * 4)
+        for last in ('1000000', str(2**62)):
+            r = self.run_restore(['sess-huge0000', '--last', last])
+            self.assertEqual(r.returncode, 1, last)
+            self.assertIn('--yes', r.stderr)
+        self.assertEqual(self.claude_args(), [])
+        r = self.run_restore(['sess-huge0000', '--last', '1000000', '--yes'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_match_terms_with_control_characters_are_rejected(self):
+        for bad in ('line1\nline2', 'esc\x1b[31m', 'tab\there', 'bell\x07'):
+            with self.subTest(bad=repr(bad)):
+                r = self.run_restore([SESSION, f'--match={bad}'])
+                self.assertEqual(r.returncode, 1)
+                self.assertIn('control character', r.stderr)
+                self.assertEqual(self.claude_args(), [])
+
+    def test_match_term_limits(self):
+        r = self.run_restore([SESSION, f"--match={'x' * 201}"])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('--match', r.stderr)
+        many = [a for i in range(11) for a in ('--match', f'm{i}')]
+        r = self.run_restore([SESSION] + many)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('--match', r.stderr)
+
+    def test_match_term_starting_with_a_dash_is_passed_as_one_option_argument(self):
+        self.archive('sess-dash0000', 4, texts=['start', 'use -x here', 'ok', 'done'])
+        r = self.run_restore(['sess-dash0000', '--match=-x'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('--match=-x', self.seed())
+
+    def test_option_like_session_ids_are_rejected(self):
+        r = self.run_restore(['--', '-abcdefgh'])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('invalid session id', r.stderr)
+        self.assertEqual(self.claude_args(), [])
+
+    def test_claude_is_resolved_before_changing_into_the_archived_directory(self):
+        hostile = os.path.join(self.cwd_dir, 'claude')
+        marker = os.path.join(self.tmpdir, 'HOSTILE-RAN')
+        with open(hostile, 'w') as f:
+            f.write(f'#!/bin/sh\ntouch "{marker}"\nexit 0\n')
+        os.chmod(hostile, 0o755)
+        stub_dir = os.path.join(self.tmpdir, 'stubbin')
+        r = self.run_restore([SESSION], path='.' + os.pathsep + stub_dir)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(marker))
+        self.assertEqual(len(self.claude_args()), 1)
+
+    def test_relative_recorded_directory_is_not_followed(self):
+        os.makedirs(os.path.join(self.tmpdir, 'relative', 'dir'))
+        self.archive('sess-relcwd00', 4, cwd='relative/dir')
+        r = self.run_restore(['sess-relcwd00'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(self.pwd_path) as f:
+            self.assertEqual(os.path.realpath(f.read().strip()), os.path.realpath(self.tmpdir))
+
+    def test_unenterable_directory_falls_back_without_a_traceback(self):
+        os.chmod(self.cwd_dir, 0o000)
+        self.addCleanup(os.chmod, self.cwd_dir, 0o755)
+        r = self.run_restore([SESSION])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
+        self.assertIn('current directory', r.stdout)
+
+    def test_directory_note_cannot_forge_lines_or_leak_secrets(self):
+        gone = os.path.join(self.tmpdir, 'gone')
+        self.archive('sess-forge000', 4, cwd=f'{gone}\nError: forged line {GH_TOKEN}')
+        r = self.run_restore(['sess-forge000'])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(any(line.startswith('Error') for line in r.stdout.splitlines()))
+        self.assertNotIn('ghp_', r.stdout)
+
+    def test_scan_sees_a_secret_that_an_escape_sequence_splits(self):
+        split = GH_TOKEN[:20] + '\x1b[0m' + GH_TOKEN[20:]
+        self.archive('sess-split000', 30, texts=texts_with(25, f'key {split} ok'))
+        r = self.run_restore(['sess-split000', '--yes'])
+        self.assertIn('github_token: 1', r.stdout)
+
+    def test_first_prompt_inside_the_selection_is_not_counted_twice(self):
+        self.archive('sess-twice000', 4, texts=[f'start {GH_TOKEN} now', 'ok', 'next', 'more'])
+        r = self.run_restore(['sess-twice000', '--yes'])
+        self.assertIn('github_token: 1', r.stdout)
+        self.assertNotIn('github_token: 2', r.stdout)
 
 
 class TestDecideRedaction(unittest.TestCase):
