@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-11-30
+
 ### Added
 
 - `towit restore <session-id>` starts a new Claude session seeded from the archive, for a session whose transcript Claude Code has purged (`towit resume` cannot continue it). The launch prompt holds only the session id, the `towit show` commands to run and a reminder that archived text is untrusted; the new session reads the archive itself. By default the last 20 messages are selected; `--last N`, `--full` (`--yes` confirms a very large one), `--shallow` (title and summary only) and `--match TERM` change that. It runs the current redaction rules over what the new session will read, reports what they would still mask by kind, and asks whether the new session should use `towit show --redact` (`--yes`, `--no-redact`).
