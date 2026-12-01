@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The README and SECURITY.md now say that plain `towit export` output (Markdown or JSON, without `--summarize`) is the original transcript and is not redacted, and point to `towit show --format json` (with `--redact`) for archived text.
+
 ### Fixed
 
 - `towit resume` now finds `claude` before it changes into the session's directory, so a relative `PATH` entry (such as `.`) cannot run a `claude` file from that directory. A missing `claude` now gives a clear error instead of a traceback.
