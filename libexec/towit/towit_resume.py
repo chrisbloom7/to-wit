@@ -16,6 +16,7 @@ error says so and points at `towit restore` and `towit show`.
 
 import argparse
 import os
+import shutil
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -72,6 +73,14 @@ def main():
         )
         sys.exit(1)
 
+    # Resolved before any directory is created or entered, and made absolute, so a
+    # relative PATH entry such as "." cannot pick up a `claude` from the archived directory.
+    claude = shutil.which('claude')
+    if claude is None:
+        print("Error: the claude CLI was not found on PATH.", file=sys.stderr)
+        sys.exit(1)
+    claude = os.path.abspath(claude)
+
     if cwd and not os.path.isdir(cwd):
         if not args.force:
             print(
@@ -93,7 +102,7 @@ def main():
     if cwd:
         os.chdir(cwd)
 
-    os.execvp('claude', ['claude', '--resume', args.session_id])
+    os.execv(claude, ['claude', '--resume', args.session_id])
 
 
 if __name__ == '__main__':

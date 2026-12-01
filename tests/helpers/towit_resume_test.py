@@ -29,7 +29,7 @@ def marker_path(config_path):
     return os.path.join(os.path.dirname(config_path), 'claude-calls.txt')
 
 
-def run_resume(config_path, args=None):
+def run_resume(config_path, args=None, path=None):
     """Run towit_resume.py as a subprocess that can only reach a stub `claude`.
 
     The stub is first on PATH, records its working directory and argv to a marker
@@ -46,9 +46,9 @@ def run_resume(config_path, args=None):
         f.write('#!/bin/sh\nprintf \'%s\\n\' "$PWD $*" >> "' + marker_path(config_path) + '"\nexit 0\n')
     os.chmod(stub, 0o755)
     return subprocess.run(
-        ['python3', RESUME_SCRIPT] + (args or []),
+        [sys.executable, RESUME_SCRIPT] + (args or []),
         env={**os.environ, 'TOWIT_CONFIG_PATH': config_path, 'HOME': home,
-             'PATH': stub_dir + os.pathsep + os.environ.get('PATH', '')},
+             'PATH': path if path is not None else stub_dir + os.pathsep + os.environ.get('PATH', '')},
         capture_output=True,
         text=True
     )
@@ -157,6 +157,25 @@ class TestTowitResume(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(),
                          [os.path.realpath(self.cwd_dir) + ' --resume conv-a'])
+
+    def test_claude_is_resolved_before_changing_into_the_session_directory(self):
+        hostile = os.path.join(self.cwd_dir, 'claude')
+        marker = os.path.join(self.tmpdir, 'HOSTILE-RAN')
+        with open(hostile, 'w') as f:
+            f.write(f'#!/bin/sh\ntouch "{marker}"\nexit 0\n')
+        os.chmod(hostile, 0o755)
+        stub_dir = os.path.join(self.tmpdir, 'stubbin')
+        result = run_resume(self.config_path, ['conv-a'], path='.' + os.pathsep + stub_dir)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(os.path.exists(marker))
+        self.assertEqual(self.calls(),
+                         [os.path.realpath(self.cwd_dir) + ' --resume conv-a'])
+
+    def test_missing_claude_reports_a_clear_error(self):
+        result = run_resume(self.config_path, ['conv-a'], path=os.path.dirname(sys.executable) + os.pathsep + '/nonexistent')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('claude CLI was not found', result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
 
     def test_failures_never_reach_claude(self):
         shutil.rmtree(self.cwd_dir)

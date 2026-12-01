@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `towit resume` now finds `claude` before it changes into the session's directory, so a relative `PATH` entry (such as `.`) cannot run a `claude` file from that directory. A missing `claude` now gives a clear error instead of a traceback.
+
 ## [0.15.0] - 2026-11-30
 
 ### Added
