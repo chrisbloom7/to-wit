@@ -20,7 +20,7 @@ PR, confirm before pushing the tag). If it is not available, stop and tell the o
   - `claude plugin validate . && claude plugin validate plugins/towit` (skip if `claude` is not installed)
 - informational: `gh api repos/chrisbloom7/to-wit -q '"stars=\(.stargazers_count) forks=\(.forks_count) watchers=\(.subscribers_count)"'`. Compare with the homebrew-core thresholds in `docs/homebrew-core.md` and say if any is close to or past the bar.
 - version_file: `libexec/towit/VERSION`, version with no `v` prefix (`docs_consistency_test.py` fails if it differs from the newest CHANGELOG release)
-- tag_style: lightweight, `vX.Y.Z`
+- tag_style: annotated and signed (the global `tag.gpgsign` setting signs it), `vX.Y.Z`; tag_message: `vX.Y.Z`
 - commit_message and pr_title: `chore: release vX.Y.Z`; branch `chore/release-vX.Y.Z`; the PR body is the CHANGELOG entry
 - audit:
   - (blocking) `bin/towit help` vs the README Usage section and the implementation in `bin/towit` and `libexec/towit/`. Fix `bin/towit` before proceeding.
