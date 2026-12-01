@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-01
+
 ### Changed
 
 - The README and SECURITY.md now say that plain `towit export` output (Markdown or JSON, without `--summarize`) is the original transcript and is not redacted, and point to `towit show --format json` (with `--redact`) for archived text.
