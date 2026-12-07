@@ -503,7 +503,7 @@ Then remove the binary manually (or `brew uninstall towit` when available).
 
 ## Development
 
-Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). This project follows a [Code of Conduct](CODE_OF_CONDUCT.md). For questions and help, see [SUPPORT.md](SUPPORT.md); to report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ```bash
 git clone https://github.com/chrisbloom7/to-wit.git
