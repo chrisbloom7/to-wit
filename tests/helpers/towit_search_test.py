@@ -703,6 +703,18 @@ class TestTowitSearchFile(unittest.TestCase):
                          ['multi-4', 'edit-1'])
         self.assertEqual(self._ids('--file', 'CLAUDE.md', '--repo', 'other'), [])
 
+    def test_limit_caps_file_results_keeping_the_newest(self):
+        data = self._ids('--file', 'CLAUDE.md', '--limit', '1')
+        self.assertEqual([d['id'] for d in data], ['multi-4'])
+
+    def test_limit_larger_than_the_matches_returns_them_all(self):
+        data = self._ids('--file', 'CLAUDE.md', '--limit', '10')
+        self.assertEqual([d['id'] for d in data], ['multi-4', 'edit-1'])
+
+    def test_invalid_limit_with_file_is_an_error(self):
+        r = run_search(self.config_path, ['--file', 'CLAUDE.md', '--limit', '0'])
+        self.assertNotEqual(r.returncode, 0)
+
     def test_no_match_prints_nothing_found(self):
         r = run_search(self.config_path, ['--file', 'nope.md'])
         self.assertEqual(r.returncode, 0)

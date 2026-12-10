@@ -4,7 +4,7 @@ towit_search — Search cataloged Claude conversations.
 
 Usage:
     python3 towit_search.py [--or] [--topic] [--all | --summary | --title] [--only text|metadata] [--format json|csv] [--folder <path>] [--repo <path|name>] [--role user|assistant] [--limit N] <terms...>
-    python3 towit_search.py --file <path> [--format json|csv] [--folder <path>] [--repo <path|name>]
+    python3 towit_search.py --file <path> [--format json|csv] [--folder <path>] [--repo <path|name>] [--limit N]
 """
 
 import argparse
@@ -219,7 +219,7 @@ def main():
                              'whose path contains PATH starting at a path component (case-insensitive; '
                              'a name such as CLAUDE.md, a name prefix, a partial path or a directory). Matches the Edit, Write and '
                              'MultiEdit tool stubs, not prose that mentions the file; newest first. '
-                             'Not combined with terms or other search options')
+                             'Not combined with terms or other search options, except --limit')
     args = parser.parse_args()
 
     if args.file is not None:
@@ -262,7 +262,7 @@ def main():
                                  limit=args.limit if show_text else None, role=args.role)
 
     if args.file is not None:
-        results = db.search_file_edits(args.file, folder=args.folder, repo=args.repo, limit=50)
+        results = db.search_file_edits(args.file, folder=args.folder, repo=args.repo, limit=args.limit)
         mode = None
     else:
         results = run(mode)

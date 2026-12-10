@@ -23,7 +23,7 @@
 #                                   --only metadata restores the keywords-only scope
 #                                 If all terms find nothing, retries matching any term
 #                                   (not with --or or --only metadata); notice on stderr
-#   search --file <path> [--format json|csv] [--folder <path>] [--repo <path|name>]
+#   search --file <path> [--format json|csv] [--folder <path>] [--repo <path|name>] [--limit N]
 #                                 Instead of terms: conversations where the assistant edited a file
 #                                   whose path contains <path> from a path component on (case-insensitive;
 #                                   matches Edit, Write and
