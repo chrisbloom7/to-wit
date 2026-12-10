@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-10
+
 ### Added
 
 - `towit list --since YYYY-MM-DD` shows only conversations that started on or after that date. It combines with `--folder`, `--topic` and `--keyword`, and conversations without a start date are left out.

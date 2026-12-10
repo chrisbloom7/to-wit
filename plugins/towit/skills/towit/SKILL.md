@@ -19,7 +19,7 @@ If `towit` is not on PATH, say so and point the user to the install steps in htt
    towit search "connection pool" --repo myapp --format json
    ```
 
-   Narrow with `--repo NAME` (also matches worktree directories named `NAME.<branch>`), `--folder <path>` or `--role user|assistant`. `--or` widens a search to match any term, and `--topic` (no value) also searches topic names; to list the conversations under one topic, use `towit list --topic <name>` instead. The `Msg` column (`seq` in JSON) is the message number to read next.
+   Narrow with `--repo NAME` (also matches worktree directories named `NAME.<branch>`), `--folder <path>` or `--role user|assistant`. `--limit N` raises or lowers the 50-result cap on message-text hits (metadata hits are never capped). `--or` widens a search to match any term, and `--topic` (no value) also searches topic names; to list the conversations under one topic, use `towit list --topic <name>` instead. The `Msg` column (`seq` in JSON) is the message number to read next.
 
 2. Read around the hit. Message numbers are 0-based.
 
@@ -44,7 +44,7 @@ If `towit` is not on PATH, say so and point the user to the install steps in htt
 
    `--match` is a literal substring (ignoring case and diacritics); repeat it to require every term in the same message.
 
-5. To browse instead of search: `towit list --topic <name>`, `towit list --keyword <name>` or `towit list --folder <path>`, each with `--format json`.
+5. To browse instead of search: `towit list --topic <name>`, `towit list --keyword <name>` or `towit list --folder <path>`, each with `--format json`; add `--since YYYY-MM-DD` to see only recent sessions.
 
 6. To find who changed a file, use `towit search --file CLAUDE.md --repo myapp --format json`. It replaces the search terms and lists only sessions with an edit stub (`[Edit]`, `[Write]` or `[MultiEdit]`) for a path containing the text, newest first, so a session that only mentions or reads the file is not a hit. A file changed through `Bash` leaves no such stub; for those, search the PR numbers `git log` shows for it (`towit search 338 339`; the `#` is optional). A stub shows the file was touched, not what changed, so read around the hit before saying what a session did. When the user needs the reasoning behind a change, offer `towit resume <session-id>` (below): the original agent still has its context and can answer directly.
 
