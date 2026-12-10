@@ -8,11 +8,11 @@ Usage:
 
 import argparse
 import csv
-from datetime import date
 import json
 import os
 import shutil
 import sys
+from datetime import date
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from towit_db import Database

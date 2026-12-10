@@ -17,7 +17,7 @@ _towit_completions() {
     case "$subcommand" in
         setup) flags='--full --hook --skill --config' ;;
         search) flags='--or --topic --all --summary --title --only --format --folder --repo --role --file' ;;
-        list) flags='--format --folder --topic --keyword' ;;
+        list) flags='--format --folder --topic --keyword --since' ;;
         resume) flags='--force' ;;
         restore) flags='--last --full --shallow --match --no-redact --yes' ;;
         show) flags='--around --context --role --match --last --redact --summary --format' ;;
