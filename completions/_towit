@@ -59,6 +59,7 @@ case "$state" in
                     '--format[Select the output format]:format:(json csv)'
                     '--folder[Filter by working directory]:directory:_files -/'
                     '--topic[Filter by topic]:topic:' '--keyword[Filter by keyword]:keyword:'
+                    '--since[Only conversations started on or after a date]:date:'
                 )
                 ;;
             resume)
