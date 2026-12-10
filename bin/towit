@@ -16,8 +16,8 @@
 #                 [--format json|csv] [--folder <path>] [--repo <path|name>] [--role user|assistant] [--limit N]
 #                                 --repo NAME also matches worktree directories named NAME.<branch>
 #                                 --role matches message text only in messages of that role
-#                                 --limit caps text-only results (default: 50)
 #                                   (keyword, title, summary and topic matches are unaffected)
+#                                 --limit caps text-only results (default: 50)
 #                                 The Msg column is the message number to pass to `towit show --around`
 #                                 Default: message text plus keywords, titles, summaries;
 #                                   --only metadata restores the keywords-only scope

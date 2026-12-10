@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `towit list --since YYYY-MM-DD` shows only conversations that started on or after that date. It combines with `--folder`, `--topic` and `--keyword`, and conversations without a start date are left out.
+- `towit search --limit N` caps the number of text-only results (default 50). Metadata matches are never capped.
 
 ## [0.15.1] - 2026-12-01
 
