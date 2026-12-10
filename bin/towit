@@ -13,16 +13,17 @@
 #                                             this version (rerun after an upgrade to repin; not in --full)
 #                                   --config  generate ~/.towit/config.toml (skips if already exists)
 #   search <terms...> [--or] [--topic] [--all | --summary | --title] [--only text|metadata]
-#                 [--format json|csv] [--folder <path>] [--repo <path|name>] [--role user|assistant]
+#                 [--format json|csv] [--folder <path>] [--repo <path|name>] [--role user|assistant] [--limit N]
 #                                 --repo NAME also matches worktree directories named NAME.<branch>
 #                                 --role matches message text only in messages of that role
 #                                   (keyword, title, summary and topic matches are unaffected)
+#                                 --limit caps text-only results (default: 50)
 #                                 The Msg column is the message number to pass to `towit show --around`
 #                                 Default: message text plus keywords, titles, summaries;
 #                                   --only metadata restores the keywords-only scope
 #                                 If all terms find nothing, retries matching any term
 #                                   (not with --or or --only metadata); notice on stderr
-#   search --file <path> [--format json|csv] [--folder <path>] [--repo <path|name>]
+#   search --file <path> [--format json|csv] [--folder <path>] [--repo <path|name>] [--limit N]
 #                                 Instead of terms: conversations where the assistant edited a file
 #                                   whose path contains <path> from a path component on (case-insensitive;
 #                                   matches Edit, Write and
